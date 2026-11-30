@@ -3,9 +3,12 @@ Stand-ins for what the service touches outside the process: the serial port.
 """
 
 import struct
+from pathlib import Path
 from typing import Any
 
 from wb.mqtt_dmx import dmx_port as dp
+from wb.mqtt_dmx.config import load_config
+from wb.mqtt_dmx.service import DmxService
 
 PORT_PATH = "/dev/ttyRS485-2"
 
@@ -96,3 +99,29 @@ def port_entry(devices: list[dict[str, Any]], path: str = PORT_PATH, **settings:
     base = {"path": path, "name": "Фасад", "refresh_hz": 40, "on_start": "restore", "on_stop": "hold"}
     base.update(settings)
     return {"enabled": enabled, "settings": base, "devices": devices}
+
+
+def make_service(devices: list[dict[str, Any]], tmp_path: Path, **settings: Any) -> DmxService:
+    """
+    A service with one port that talks to a fake serial device.
+
+    Args:
+        devices: The devices of the port.
+        tmp_path: Where the service keeps its state file.
+        **settings: Port settings that differ from the defaults, see port_entry. `fail_open` makes
+            the serial port fail to open.
+    """
+    fail_open = settings.pop("fail_open", False)
+    config = {"ports": [port_entry(devices, **settings)]}
+    return DmxService(
+        load_config(config),
+        state_path=tmp_path / "state.json",
+        make_port=lambda port: fake_port(FakeOps(fail_open=fail_open), port.path),
+    )
+
+
+def shown(service: DmxService, device: str, control: str) -> Any:
+    """
+    What a control of the service shows now.
+    """
+    return service.shown_values()[device][control]
