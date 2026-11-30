@@ -122,6 +122,15 @@ def test_device_fields_follow_the_device_type(form: dict[str, Any]) -> None:
     assert device["layout"]["default"] == "rgbw" and device["bits"]["enum"] == [8, 16]
 
 
+def test_channel_count_and_the_channels_type_are_named_apart(form: dict[str, Any]) -> None:
+    device = port_of(form)["devices"]["items"]["properties"]
+    russian = form["translations"]["ru"]
+
+    # One English text for both would give them one Russian text, and the table caption names them apart
+    assert russian[device["channels"]["title"]] == "Каналов"
+    assert russian[device["type"]["options"]["enum_titles"][1]] == "Каналы"
+
+
 def test_identical_device_rows_are_refused_by_the_form(form: dict[str, Any]) -> None:
     row = {"name": "A", "type": "layout", "layout": "rgbw"}
     config = {"ports": [{"settings": {"path": "/dev/ttyRS485-2"}, "devices": [row, dict(row)]}]}

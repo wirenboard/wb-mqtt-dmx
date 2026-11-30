@@ -113,13 +113,13 @@ def test_network_universes_default_to_the_port_position() -> None:
     assert (second.artnet_universe, second.sacn_universe) == (7, None)
 
 
-def test_disabled_port_does_not_hold_its_universe() -> None:
-    config = {
-        "ports": [
-            port_entry([], path="/dev/ttyRS485-1", enabled=False, network={"sacn": True, "sacn_universe": 3}),
-            port_entry([], network={"sacn": True, "sacn_universe": 3}),
-        ]
-    }
+@pytest.mark.parametrize("disabled_first", [True, False])
+def test_disabled_port_does_not_hold_its_universe(disabled_first: bool) -> None:
+    entries = [
+        port_entry([], path="/dev/ttyRS485-1", enabled=False, network={"sacn": True, "sacn_universe": 3}),
+        port_entry([], network={"sacn": True, "sacn_universe": 3}),
+    ]
+    config = {"ports": entries if disabled_first else entries[::-1]}
 
     assert [p.sacn_universe for p in load_config(config)] == [3, 3]
 
