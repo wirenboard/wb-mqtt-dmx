@@ -75,7 +75,17 @@ def test_control_is_a_slider_over_the_channel_range() -> None:
 
 
 @pytest.mark.parametrize(
-    "payload, value", [("0", 0), ("200", 200), ("999", 255), ("-3", 0), ("12.7", 12), ("x", None)]
+    "payload, value",
+    [
+        ("0", 0),
+        ("200", 200),
+        ("999", 255),
+        ("-3", 0),
+        ("12.7", 12),
+        ("x", None),
+        ("nan", None),
+        ("inf", None),
+    ],
 )
 def test_written_value_is_clamped_to_the_channel(payload: str, value: object) -> None:
     control = build_controls(templates.layout_template("d"))[0]

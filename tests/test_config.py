@@ -113,6 +113,17 @@ def test_network_universes_default_to_the_port_position() -> None:
     assert (second.artnet_universe, second.sacn_universe) == (7, None)
 
 
+def test_disabled_port_does_not_hold_its_universe() -> None:
+    config = {
+        "ports": [
+            port_entry([], path="/dev/ttyRS485-1", enabled=False, network={"sacn": True, "sacn_universe": 3}),
+            port_entry([], network={"sacn": True, "sacn_universe": 3}),
+        ]
+    }
+
+    assert [p.sacn_universe for p in load_config(config)] == [3, 3]
+
+
 def test_pause_between_channels_is_off_by_default() -> None:
     plain = only_port(one_port())
     slow = only_port(one_port(advanced={"slot_gap_us": 50}))
@@ -125,6 +136,8 @@ def test_pause_between_channels_is_off_by_default() -> None:
     [
         ({}, "at least one port"),
         (one_port(dev("Logo"), dev("Other", id="logo")), "id 'logo' is already used"),
+        (one_port(dev("Logo", id="hall/1")), "id 'hall/1' must be lowercase latin letters, digits and _"),
+        (one_port(dev("Logo", id="Зал")), "id 'Зал' must be lowercase latin letters"),
         (one_port(dev("A", address=1), dev("B", address=3)), "overlap"),
         (one_port(dev("A", count=129)), "past the 512 channels"),
         (one_port(dev("A", "nope")), "unknown type 'nope'"),
@@ -138,6 +151,15 @@ def test_pause_between_channels_is_off_by_default() -> None:
         (one_port(advanced="fast"), "advanced must be an object"),
         ({"ports": [port_entry([]), port_entry([])]}, "listed twice"),
         (
+            {
+                "ports": [
+                    port_entry([], path="/dev/ttyRS485-1"),
+                    port_entry([], path="/dev/serial/ttyRS485_1"),
+                ]
+            },
+            "ports /dev/ttyRS485-1 and /dev/serial/ttyRS485_1 would both get the controls rs485_1_",
+        ),
+        (
             {"ports": [port_entry([dev("Фасад")], path="/dev/ttyRS485-1"), port_entry([dev("фасад")])]},
             "name 'фасад' is used twice",
         ),
@@ -149,6 +171,15 @@ def test_pause_between_channels_is_off_by_default() -> None:
                 ]
             },
             "both receive Art-Net universe 3",
+        ),
+        (
+            {
+                "ports": [
+                    port_entry([], path="/dev/ttyRS485-1", network={"sacn": True, "sacn_universe": 9}),
+                    port_entry([], network={"sacn": True, "sacn_universe": 9}),
+                ]
+            },
+            "both receive sACN universe 9",
         ),
     ],
 )
