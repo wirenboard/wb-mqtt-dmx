@@ -3,6 +3,7 @@ Stand-ins for what the service touches outside the process: the serial port.
 """
 
 import struct
+from typing import Any
 
 from wb.mqtt_dmx import dmx_port as dp
 
@@ -84,3 +85,14 @@ def fake_port(ops: FakeOps, path: str = PORT_PATH, **settings: int) -> dp.DmxPor
     port = dp.DmxPort(path, **settings)
     port.ops = ops
     return port
+
+
+def port_entry(devices: list[dict[str, Any]], path: str = PORT_PATH, **settings: Any) -> dict[str, Any]:
+    """
+    One port of a configuration file. Extra keyword arguments override the port settings;
+    `enabled` goes to the port itself.
+    """
+    enabled = settings.pop("enabled", True)
+    base = {"path": path, "name": "Фасад", "refresh_hz": 40, "on_start": "restore", "on_stop": "hold"}
+    base.update(settings)
+    return {"enabled": enabled, "settings": base, "devices": devices}
