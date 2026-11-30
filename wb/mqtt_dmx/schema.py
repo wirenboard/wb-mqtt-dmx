@@ -48,8 +48,8 @@ PORT_DESCRIPTION = (
 NAME_DESCRIPTION = "Shown on the tab of the port. Any text."
 REFRESH_DESCRIPTION = (
     "How many times a second all channels are sent. Lower it to 25–30 if fixtures flicker. "
-    "Default 40: with all 512 channels a frame takes 22.8 ms, and a higher rate leaves no pause between "
-    "frames. Values up to 44 are for ports with fewer channels."
+    "Default 40. With all 512 channels a frame takes 22.8 ms: at 44 it no longer fits into the period, "
+    "and at 41–43 less than 2 ms is left between frames. Values above 40 are for ports with fewer channels."
 )
 ON_START_DESCRIPTION = (
     "Channel values right after the service starts (reboot, saving these settings). Restore: the same as "
@@ -154,8 +154,8 @@ RU = {
     NAME_DESCRIPTION: "Показывается на вкладке порта. Любой текст.",
     REFRESH_DESCRIPTION: "Сколько раз в секунду отправляются все каналы. Снизьте до 25–30, если приборы "
     "мерцают. "
-    "По умолчанию 40: при 512 каналах кадр занимает 22,8 мс, и на большей частоте между кадрами не "
-    "остаётся паузы. Значения до 44 — для портов с меньшим числом каналов.",
+    "По умолчанию 40. При 512 каналах кадр занимает 22,8 мс: на 44 он уже не помещается в период, а на "
+    "41–43 между кадрами остаётся меньше 2 мс. Значения выше 40 — для портов с меньшим числом каналов.",
     ON_START_DESCRIPTION: "Значения каналов сразу после запуска сервиса (перезагрузка, сохранение этих "
     "настроек). Восстановить: те же, что были до остановки. Для этого значения записываются в память "
     "контроллера, но только когда свет 10 секунд стоит на месте, так что бегущая сцена ничего не пишет. "
