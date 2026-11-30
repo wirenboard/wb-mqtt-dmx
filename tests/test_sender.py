@@ -1,8 +1,11 @@
+import logging
+
 import pytest
 
 from wb.mqtt_dmx import dmx_port as dp
 from wb.mqtt_dmx.sender import (
     FRAME_MARGIN,
+    LATE_LOG_S,
     RETRY_S,
     WARMUP_FRAMES,
     FrameSender,
@@ -117,6 +120,22 @@ def test_frames_that_miss_the_grid_are_counted() -> None:
 
     assert sender.late_frames == 5, "every frame after the warm-up"
     assert sender.max_late_us >= 35000
+
+
+def test_late_frames_are_logged_once_in_a_while_not_one_by_one(caplog: pytest.LogCaptureFixture) -> None:
+    ops = FakeOps()
+    sender = sender_on(ops, Universe(slots=512))
+    frames_take(sender, ops, [0.060])
+    late_frames = int(LATE_LOG_S / 0.060) + 2  # just over one logging period of frames, every one late
+    with caplog.at_level(logging.WARNING, logger="wb-mqtt-dmx"):
+        sender.run(max_frames=WARMUP_FRAMES + late_frames)
+
+    lines = [record.getMessage() for record in caplog.records if "late" in record.getMessage()]
+    assert sender.late_frames == late_frames
+    assert len(lines) == 2, "the first late frame, then one line after the pause"
+    counted = [int(line.split("; ")[1].split()[0]) for line in lines]
+    assert counted[0] == 1 and counted[1] > 100, "the second line says how many frames it stands for"
+    assert sum(counted) <= late_frames
 
 
 def test_with_a_pause_between_slots_no_frame_is_late() -> None:
