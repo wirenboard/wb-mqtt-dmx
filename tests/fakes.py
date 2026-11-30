@@ -1,0 +1,97 @@
+"""
+Stand-ins for what the service touches outside the process: the serial port.
+"""
+
+import struct
+
+from wb.mqtt_dmx import dmx_port as dp
+
+PORT_PATH = "/dev/ttyRS485-2"
+# What wb-mqtt-serial leaves on a port: B9600 | CS8 | CREAD | CLOCAL
+LINE_9600_8N1 = struct.pack(dp.TERMIOS2_FMT, 0, 0, 0o4275, 0, 0, bytes(19), 9600, 9600)
+
+
+class FakeOps(dp.PortOps):
+    """
+    A serial port that records every call and keeps its own clock, so nothing waits.
+    """
+
+    def __init__(self, fail_open: bool = False) -> None:
+        self.calls: list[tuple] = []
+        self.rs485 = struct.pack("I", dp.SER_RS485_ENABLED) + bytes(28)
+        self.termios = struct.pack(dp.TERMIOS2_FMT, 0, 0, 0o10017, 0, 0, bytes(19), 9600, 9600)
+        self.fail_open = fail_open
+        self.forced_speed = 0  # a driver that rounds the speed: what it reports whatever was asked
+        self.busy_polls = 0  # how many more times the output queue is reported as not empty
+        self.now = 0.0
+
+    def open(self, path: str) -> int:
+        if self.fail_open:
+            raise OSError(2, "No such file or directory")
+        self.calls.append(("open", path))
+        return 7
+
+    def close(self, fd: int) -> None:
+        self.calls.append(("close",))
+
+    def write(self, fd: int, data: bytes) -> int:
+        self.calls.append(("write", bytes(data)))
+        return len(data)
+
+    def ioctl(self, fd: int, request: int, arg: bytes = b"") -> bytes:
+        self.calls.append(("ioctl", request, bytes(arg)))
+        if request == dp.TCGETS2:
+            return self.termios
+        if request == dp.TCSETS2:
+            self.termios = bytes(arg)
+            if self.forced_speed:
+                fields = list(struct.unpack(dp.TERMIOS2_FMT, self.termios))
+                fields[6] = fields[7] = self.forced_speed
+                self.termios = struct.pack(dp.TERMIOS2_FMT, *fields)
+        elif request == dp.TIOCGRS485:
+            return self.rs485
+        elif request == dp.TIOCSRS485:
+            self.rs485 = bytes(arg)
+        elif request == dp.TIOCOUTQ:
+            if self.busy_polls:
+                self.busy_polls -= 1
+                return struct.pack("i", 1)
+            return struct.pack("i", 0)
+        elif request == dp.TIOCSERGETLSR:
+            return struct.pack("i", dp.TIOCSER_TEMT)
+        return b""
+
+    def sleep(self, seconds: float) -> None:
+        self.calls.append(("sleep", seconds))
+        self.now += seconds
+
+    def spin_us(self, micros: int) -> None:
+        self.calls.append(("spin_us", micros))
+        self.now += micros / 1e6
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def tcdrain(self, fd: int) -> None:
+        self.calls.append(("tcdrain",))
+
+    def written(self) -> list[bytes]:
+        """
+        Everything written to the port, one item per write.
+        """
+        return [call[1] for call in self.calls if call[0] == "write"]
+
+    def requests(self) -> list[int]:
+        """
+        The ioctl requests in the order they were made.
+        """
+        return [call[1] for call in self.calls if call[0] == "ioctl"]
+
+
+def fake_port(ops: FakeOps, path: str = PORT_PATH, **settings: int) -> dp.DmxPort:
+    """
+    A DMX port that talks to the fake instead of a serial device.
+    """
+    port = dp.DmxPort(path, **settings)
+    port.ops = ops
+    return port
