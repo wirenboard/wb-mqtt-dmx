@@ -48,7 +48,8 @@ PORT_DESCRIPTION = (
 NAME_DESCRIPTION = "Shown on the tab of the port. Any text."
 REFRESH_DESCRIPTION = (
     "How many times a second all channels are sent. Lower it to 25–30 if fixtures flicker. "
-    "Default 40, the maximum for 512 channels."
+    "Default 40: with all 512 channels a frame takes 22.8 ms, and a higher rate leaves no pause between "
+    "frames. Values up to 44 are for ports with fewer channels."
 )
 ON_START_DESCRIPTION = (
     "Channel values right after the service starts (reboot, saving these settings). Restore: the same as "
@@ -100,17 +101,17 @@ MAB_DESCRIPTION = (
 )
 SLOT_GAP_DESCRIPTION = (
     "A pause after every channel for fixtures that cannot keep up with the data and flicker. "
-    "The frame gets longer, so the frame rate drops: 50 µs at 512 channels gives about 16 Hz. "
-    "The real pause is about the set value or longer. Default 0: channels go back to back, as "
-    "ordinary consoles send them."
+    "The frame gets longer, so the frame rate drops: 50 µs at 512 channels gives about 12 Hz. "
+    "The real pause comes out two to three times longer than the set value. Default 0: channels go "
+    "back to back, as ordinary consoles send them."
 )
 DEVICES_DESCRIPTION = (
     "One row is one fixture or a group of identical ones. Type: Layout for ordinary fixtures, "
     "Channels for anything else. Layout: one letter per DMX channel in the fixture's order — "
     "d dimmer, r g b colour, w white, a amber, u UV, c cold white, h warm white, s strobe, "
     "m mode (program channel), _ unused; e.g. dRGBW; default rgbw. Resolution: 8 bit, or 16 bit "
-    "when every channel of the fixture takes two addresses. Channels: how many plain channels "
-    "the device has. Address: the first DMX address; 0, the default, places the device right "
+    "when every channel of the fixture takes two addresses. Channel count: how many plain "
+    "channels the device has. Address: the first DMX address; 0, the default, places the device right "
     "after the previous one. Count: above 1 gives that many identical devices on consecutive "
     "addresses plus a group device for all of them. MQTT id: made from the name "
     "(Фасад → dmx_fasad); fill it in only to pin a specific id."
@@ -145,9 +146,7 @@ RU = {
     "MAB, µs": "MAB, мкс",
     "Pause between channels, µs": "Пауза между каналами, мкс",
     "Devices": "Приборы",
-    "Device id": "Идентификатор",
     "Type": "Тип",
-    "Start address": "Стартовый адрес",
     "Count": "Количество",
     PORT_DESCRIPTION: "Порт RS-485, к которому подключена линия DMX: /dev/ttyRS485-1, /dev/ttyRS485-2 или "
     "порт "
@@ -155,7 +154,8 @@ RU = {
     NAME_DESCRIPTION: "Показывается на вкладке порта. Любой текст.",
     REFRESH_DESCRIPTION: "Сколько раз в секунду отправляются все каналы. Снизьте до 25–30, если приборы "
     "мерцают. "
-    "По умолчанию 40, это максимум для 512 каналов.",
+    "По умолчанию 40: при 512 каналах кадр занимает 22,8 мс, и на большей частоте между кадрами не "
+    "остаётся паузы. Значения до 44 — для портов с меньшим числом каналов.",
     ON_START_DESCRIPTION: "Значения каналов сразу после запуска сервиса (перезагрузка, сохранение этих "
     "настроек). Восстановить: те же, что были до остановки. Для этого значения записываются в память "
     "контроллера, но только когда свет 10 секунд стоит на месте, так что бегущая сцена ничего не пишет. "
@@ -200,7 +200,7 @@ RU = {
     SLOT_GAP_DESCRIPTION: "Пауза после каждого канала для приборов, которые не успевают принимать данные и "
     "мерцают. "
     "Кадр становится длиннее, поэтому частота кадров падает: 50 мкс при 512 каналах дают около "
-    "16 Гц. Настоящая пауза примерно равна заданной или длиннее. По умолчанию 0: каналы идут "
+    "12 Гц. Настоящая пауза выходит в два-три раза длиннее заданной. По умолчанию 0: каналы идут "
     "вплотную, как у обычных пультов.",
     DEVICES_DESCRIPTION: "Строка — один прибор или группа одинаковых. Тип: «Раскладка» для обычных приборов, "
     "«Каналы» для всего остального. Раскладка: по букве на DMX-канал в порядке прибора — "
@@ -218,7 +218,7 @@ RU = {
     "MQTT id": "MQTT-идентификатор",
     "Address": "Адрес",
     "Device": "Прибор",
-    "Channels": "Каналов",
+    "Channel count": "Каналов",
 }
 
 
@@ -455,7 +455,7 @@ def device_schema() -> dict[str, Any]:
                 "options": {"enum_titles": ["8 bit", "16 bit"], "dependencies": {"type": ["layout"]}},
             },
             "channels": _int(
-                "Channels", 1, UNIVERSE_SIZE, 1, 5, options={"dependencies": {"type": ["channels"]}}
+                "Channel count", 1, UNIVERSE_SIZE, 1, 5, options={"dependencies": {"type": ["channels"]}}
             ),
             "address": _int("Address", 0, UNIVERSE_SIZE, 0, 6),
             "count": _int("Count", 1, UNIVERSE_SIZE, 1, 7),
