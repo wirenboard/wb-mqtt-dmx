@@ -4,7 +4,7 @@ import pytest
 
 from wb.mqtt_dmx import dmx_port as dp
 
-from .fakes import FakeOps, fake_port
+from .fakes import LINE_9600_8N1, FakeOps, fake_port
 
 
 def test_open_sets_the_line_to_250000_8n2() -> None:
@@ -46,6 +46,25 @@ def test_open_failure_is_a_port_error() -> None:
         fake_port(FakeOps(fail_open=True), "/dev/nope").open()
 
 
+def test_frames_stop_when_another_program_changes_the_line() -> None:
+    ops = FakeOps()
+    port = fake_port(ops)
+    port.open()
+    port.send_frame(bytes([1]))
+    ops.termios = LINE_9600_8N1  # wb-mqtt-serial took the port, or let go of it and put its settings back
+    ops.calls.clear()
+
+    with pytest.raises(dp.DmxPortError, match="another program changed the line settings .now 9600 baud"):
+        port.send_frame(bytes([2]))
+    assert ops.written() == [], "nothing goes out at the wrong speed"
+
+    port.close()
+    assert ops.termios == LINE_9600_8N1, "the other program keeps its settings"
+    assert (
+        struct.unpack("I", ops.rs485[:4])[0] & dp.SER_RS485_ENABLED
+    ), "and gets the transmitter control back"
+
+
 def test_frame_is_break_mab_start_code_and_slots() -> None:
     ops = FakeOps()
     port = fake_port(ops, break_us=176, mab_us=20)
@@ -54,6 +73,7 @@ def test_frame_is_break_mab_start_code_and_slots() -> None:
     port.send_frame(bytes([1, 2, 3]))
 
     assert ops.calls == [
+        ("ioctl", dp.TCGETS2, bytes(44)),
         ("ioctl", dp.TIOCSBRK, b""),
         ("spin_us", 176),
         ("ioctl", dp.TIOCCBRK, b""),
@@ -70,7 +90,7 @@ def test_next_frame_waits_for_the_previous_one_to_leave_the_uart() -> None:
     ops.calls.clear()
     port.send_frame(bytes([9]))
 
-    assert ops.requests()[:2] == [dp.TIOCOUTQ, dp.TIOCSERGETLSR]
+    assert ops.requests()[:3] == [dp.TCGETS2, dp.TIOCOUTQ, dp.TIOCSERGETLSR]
     assert ops.written() == [b"\x00\x09"]
     assert port.frames == 2
 
@@ -94,7 +114,7 @@ def test_with_a_pause_the_frame_goes_out_byte_by_byte() -> None:
     port.send_frame(bytes([1, 2]))
 
     pause = (dp.SLOT_US + 50 - dp.SLEEP_OVERHEAD_US) / 1e6
-    assert ops.calls[4:] == [
+    assert ops.calls[5:] == [
         ("write", b"\x00"),
         ("sleep", pause),
         ("write", b"\x01"),

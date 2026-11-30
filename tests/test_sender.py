@@ -1,9 +1,15 @@
 import pytest
 
 from wb.mqtt_dmx import dmx_port as dp
-from wb.mqtt_dmx.sender import FRAME_MARGIN, WARMUP_FRAMES, FrameSender, Universe
+from wb.mqtt_dmx.sender import (
+    FRAME_MARGIN,
+    RETRY_S,
+    WARMUP_FRAMES,
+    FrameSender,
+    Universe,
+)
 
-from .fakes import FakeOps, fake_port
+from .fakes import LINE_9600_8N1, FakeOps, fake_port
 
 
 def sender_on(ops: FakeOps, universe: Universe, **port_settings: int) -> FrameSender:
@@ -40,6 +46,31 @@ def test_sender_reports_a_port_that_does_not_open() -> None:
 
     assert sender.frames == 0 and not sender.running
     assert "No such file" in sender.error
+
+
+class LineTakenAfterTwoFrames(FakeOps):
+    """
+    A port that another program switches to 9600 baud while the second frame goes out.
+    """
+
+    def write(self, fd: int, data: bytes) -> int:
+        if len(self.written()) == 1:
+            self.termios = LINE_9600_8N1
+        return super().write(fd, data)
+
+
+def test_sender_reopens_a_port_whose_line_another_program_changed() -> None:
+    ops = LineTakenAfterTwoFrames()
+    sender = sender_on(ops, Universe())
+    states: list[tuple[bool, str]] = []
+    sender.on_state = lambda s: states.append((s.running, s.error))
+    sender.run(max_frames=4)
+
+    assert [running for running, _error in states] == [True, False, True, False]
+    assert "another program changed the line settings" in states[1][1]
+    assert len(ops.written()) == 4, "two frames before the change, two after the port is opened again"
+    assert ops.now >= RETRY_S, "the port is opened again after the usual pause"
+    assert dp.line_settings(ops.termios)[1] == 9600, "close() gives the line back as it was found"
 
 
 def test_period_follows_the_refresh_rate() -> None:
