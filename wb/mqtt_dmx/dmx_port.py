@@ -11,6 +11,10 @@ One DMX frame is: BREAK (line low ≥ 88 µs) → MAB (line high ≥ 8 µs) → 
   automatic RS-485 direction control turns DE on only around the bytes it writes, not around a
   BREAK, so it is switched off (`TIOCSRS485`) and DE is held through the RTS line (`TIOCMBIS`).
   The previous RS-485 settings are restored on close, so wb-mqtt-serial gets the port back as is;
+* the kernel lets two programs open one UART, and the one that sets the line last wins. wb-mqtt-serial
+  sets it when it takes a port and puts the old settings back when it lets go, and the frames would
+  silently go on at that speed. So the settings are read back before every frame (`TCGETS2`), and a
+  change is a port error: the sender closes the port and opens it again;
 * before the next BREAK the previous frame must have left the UART FIFO: poll `TIOCOUTQ` == 0 and
   the TEMT bit of `TIOCSERGETLSR`. `tcdrain` is the fallback (some drivers sleep whole ms in it).
 
@@ -69,6 +73,7 @@ SER_RS485_ENABLED = 1 << 0
 RS485_STRUCT_SIZE = 32
 # struct termios2 on arm/arm64/x86: 4 flag words, c_line, c_cc[19], ispeed, ospeed = 44 bytes
 TERMIOS2_FMT = "@IIIIB19sII"
+LINE_MASK = CBAUD | CSIZE | CSTOPB | PARENB  # the c_cflag bits that make up speed and framing
 
 
 class DmxPortError(Exception):
@@ -124,6 +129,14 @@ class PortOps:
         return time.monotonic()
 
 
+def line_settings(raw: bytes) -> tuple[int, int]:
+    """
+    Framing bits and output speed out of a termios2 structure.
+    """
+    fields = struct.unpack(TERMIOS2_FMT, raw)
+    return fields[2] & LINE_MASK, fields[7]
+
+
 # One object per serial port: its line settings, the open descriptor, what to restore on close and two
 # counters. Splitting them up would only spread one port over several objects.
 class DmxPort:  # pylint: disable=too-many-instance-attributes
@@ -146,6 +159,7 @@ class DmxPort:  # pylint: disable=too-many-instance-attributes
         self.drain_fallbacks = 0
         self._saved_rs485: Optional[bytes] = None
         self._saved_termios: Optional[bytes] = None
+        self._line = (0, 0)  # framing bits and speed as the driver reported them after open()
 
     # ---- open / close ----------------------------------------------------------------------
 
@@ -200,10 +214,18 @@ class DmxPort:  # pylint: disable=too-many-instance-attributes
         cflag &= ~(CBAUD | CSIZE | PARENB | CRTSCTS)
         cflag |= BOTHER | CS8 | CSTOPB | CREAD | CLOCAL
         self.ops.ioctl(fd, TCSETS2, struct.pack(TERMIOS2_FMT, 0, 0, cflag, 0, line, cc, DMX_BAUD, DMX_BAUD))
-        check = self.ops.ioctl(fd, TCGETS2, bytes(struct.calcsize(TERMIOS2_FMT)))
-        ospeed = struct.unpack(TERMIOS2_FMT, check)[7]
-        if ospeed != DMX_BAUD:
-            raise DmxPortError(f"{self.path}: driver did not accept {DMX_BAUD} baud (got {ospeed})")
+        self._line = line_settings(self.ops.ioctl(fd, TCGETS2, bytes(struct.calcsize(TERMIOS2_FMT))))
+        if self._line[1] != DMX_BAUD:
+            raise DmxPortError(f"{self.path}: driver did not accept {DMX_BAUD} baud (got {self._line[1]})")
+
+    def _check_line(self, fd: int) -> None:
+        """
+        Stop when another program has changed the speed or the framing since open().
+        """
+        line = line_settings(self.ops.ioctl(fd, TCGETS2, bytes(struct.calcsize(TERMIOS2_FMT))))
+        if line != self._line:
+            self._saved_termios = None  # the line is the other program's now: close() leaves it alone
+            raise DmxPortError(f"{self.path}: another program changed the line settings (now {line[1]} baud)")
 
     def _hold_de(self, fd: int) -> None:
         """
@@ -237,6 +259,7 @@ class DmxPort:  # pylint: disable=too-many-instance-attributes
         if fd is None:
             raise DmxPortError(f"{self.path}: port is not open")
         try:
+            self._check_line(fd)
             if self.frames:
                 self._wait_transmitter_empty(fd)
             self.ops.ioctl(fd, TIOCSBRK)
