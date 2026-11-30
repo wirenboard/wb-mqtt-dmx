@@ -1,15 +1,22 @@
 import json
+import time
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from wb.mqtt_dmx.config import load_config
 from wb.mqtt_dmx.controls import ControlSpec
 from wb.mqtt_dmx.dmx_port import DmxPortError
 from wb.mqtt_dmx.netin import SACN_OPT_TERMINATED
-from wb.mqtt_dmx.service import SERVICE_DEVICE, CheckedPort, serial_port_conflict
+from wb.mqtt_dmx.service import (
+    SERVICE_DEVICE,
+    CheckedPort,
+    DmxService,
+    serial_port_conflict,
+)
 
-from .fakes import PORT_PATH, make_service, shown
+from .fakes import PORT_PATH, FakeOps, fake_port, make_service, port_entry, shown
 from .packets import artdmx_packet, sacn_packet
 
 SPAN_AND_LOGO: list[dict[str, Any]] = [
@@ -243,6 +250,31 @@ def test_port_returns_to_the_mqtt_values_when_the_console_stops(tmp_path: Path) 
     assert shown(service, "dmx_prolet1", "red") == 10
     assert shown(service, "dmx_prolet2", "white") == 0
     assert shown(service, "dmx_logotip", "dimmer") == 77, "what was written meanwhile is on the line now"
+
+
+@pytest.mark.parametrize("on_stop, last_value", [("blackout", 0), ("hold", 200)])
+def test_stopping_sends_zero_frames_only_from_a_port_set_to_go_dark(
+    tmp_path: Path, on_stop: str, last_value: int
+) -> None:
+    ops = FakeOps()
+    config = {"ports": [port_entry([{"name": "Логотип", "layout": "d"}], on_stop=on_stop)]}
+    service = DmxService(
+        load_config(config),
+        state_path=tmp_path / "state.json",
+        make_port=lambda port: fake_port(ops, port.path),
+    )
+    service.handle_write("dmx_logotip", "dimmer", "200")
+    service.start()
+    deadline = time.monotonic() + 5
+    while not ops.written() and time.monotonic() < deadline:
+        time.sleep(0.01)  # the frame thread opens the port and sends its first frame
+
+    service.stop()
+
+    frames = ops.written()
+    assert frames[0][:2] == bytes([0, 200]), "the start code, then the first channel"
+    assert frames[-1][1] == last_value
+    assert saved_state(tmp_path) == {PORT_PATH: {"1": 200}}, "saved before the light goes out"
 
 
 def test_disabled_port_is_listed_but_has_no_devices(tmp_path: Path) -> None:
