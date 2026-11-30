@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 
 MAX_ID_LEN = 32
+ID_RE = rf"^[a-z0-9_]{{1,{MAX_ID_LEN}}}$"  # what an id may be; the MQTT library refuses / + # in a name
 _RU = {
     "а": "a",
     "б": "b",
