@@ -82,6 +82,8 @@ def cmd_test_port(args: argparse.Namespace) -> int:
 
     if args.pattern == "blink":
         threading.Thread(target=blinker, daemon=True).start()
+    # A port that does not open would be retried forever: the first port error ends the run.
+    sender.on_state = lambda s: s.stop(timeout=0) if s.error else None
     # SIGTERM/SIGINT end the run cleanly so the port gets its RS-485 mode and line settings back.
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda _s, _f: sender.stop(timeout=0))

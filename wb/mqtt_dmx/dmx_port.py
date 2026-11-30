@@ -111,7 +111,10 @@ class PortOps:
 
     def tcdrain(self, fd: int) -> None:
         if termios is not None:
-            termios.tcdrain(fd)
+            try:
+                termios.tcdrain(fd)
+            except termios.error as e:  # not an OSError, and that is what the callers handle
+                raise OSError(*e.args) from e
 
     def sleep(self, seconds: float) -> None:
         time.sleep(seconds)
@@ -170,18 +173,25 @@ class DmxPort:  # pylint: disable=too-many-instance-attributes
             fd = self.ops.open(self.path)
         except OSError as e:
             raise DmxPortError(f"{self.path}: {e.strerror or e}") from e
+        self.fd = fd
         try:
             self._set_line(fd)
             self._hold_de(fd)
-        except OSError as e:
-            self.ops.close(fd)
+        except (OSError, DmxPortError) as e:
+            self.close()  # gives back what was already changed: the next attempt starts from a clean port
+            if isinstance(e, DmxPortError):
+                raise
             raise DmxPortError(f"{self.path}: cannot configure: {e}") from e
-        self.fd = fd
 
     def close(self) -> None:
         fd, self.fd = self.fd, None
         if fd is None:
             return
+        try:
+            # The last frame is still leaving the UART, and DE must stay on until it has left
+            self._wait_transmitter_empty(fd, drain=False)
+        except (OSError, DmxPortError):
+            pass  # a port that is gone has nothing left to send
         for request, arg in ((TIOCCBRK, b""), (TIOCMBIC, struct.pack("i", TIOCM_RTS))):
             try:
                 self.ops.ioctl(fd, request, arg)
@@ -282,7 +292,15 @@ class DmxPort:  # pylint: disable=too-many-instance-attributes
             raise DmxPortError(f"{self.path}: {e.strerror or e}") from e
         self.frames += 1
 
-    def _wait_transmitter_empty(self, fd: int) -> None:
+    def _wait_transmitter_empty(self, fd: int, drain: bool = True) -> None:
+        """
+        Wait until the UART has sent everything it was given.
+
+        Args:
+            fd: The open port.
+            drain: After DRAIN_TIMEOUT_S hand the wait over to tcdrain. close() turns this off: it must
+                not hang on a port that is stuck.
+        """
         deadline = self.ops.monotonic() + DRAIN_TIMEOUT_S
         while True:
             queued = struct.unpack("i", self.ops.ioctl(fd, TIOCOUTQ, bytes(4)))[0]
@@ -294,7 +312,8 @@ class DmxPort:  # pylint: disable=too-many-instance-attributes
                 if lsr & TIOCSER_TEMT:
                     return
             if self.ops.monotonic() >= deadline:
-                self.drain_fallbacks += 1
-                self.ops.tcdrain(fd)
+                if drain:
+                    self.drain_fallbacks += 1
+                    self.ops.tcdrain(fd)
                 return
             self.ops.sleep(DRAIN_POLL_S)
