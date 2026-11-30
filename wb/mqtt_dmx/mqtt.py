@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import gc
 import logging
 import signal
 import sys
@@ -154,6 +155,12 @@ async def serve(service: DmxService, client: Client, stop: asyncio.Event) -> Non
     loop = asyncio.get_running_loop()
     try:
         await devices.create(client)
+        # A garbage collection holds the interpreter, and with it the frame threads. A pass over
+        # everything created so far takes 40 ms on a WB8, almost two frames, and under a stream of
+        # writes it comes back every few minutes. Freezing takes these long-lived objects out of the
+        # collector's sight; what the messages create afterwards is still collected, in a few ms.
+        gc.collect()
+        gc.freeze()
         service.on_change = lambda: loop.call_soon_threadsafe(devices.wake)
         service.start()
         await devices.follow(stop)
