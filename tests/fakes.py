@@ -8,6 +8,8 @@ from typing import Any
 from wb.mqtt_dmx import dmx_port as dp
 
 PORT_PATH = "/dev/ttyRS485-2"
+# What wb-mqtt-serial leaves on a port: B9600 | CS8 | CREAD | CLOCAL
+LINE_9600_8N1 = struct.pack(dp.TERMIOS2_FMT, 0, 0, 0o4275, 0, 0, bytes(19), 9600, 9600)
 
 
 class FakeOps(dp.PortOps):
