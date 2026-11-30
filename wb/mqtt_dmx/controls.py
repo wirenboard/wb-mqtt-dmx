@@ -67,7 +67,7 @@ class Control:
         """
         try:
             return max(0, min(self.max, int(float(payload))))
-        except ValueError:
+        except (ValueError, OverflowError):  # "x", "nan"; "inf", "1e999"
             return None
 
     def value_from(self, read: dict[int, int]) -> int:
