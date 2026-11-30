@@ -15,7 +15,7 @@ from functools import cached_property
 from typing import Any
 
 from .dmx_port import MAX_SLOT_GAP_US
-from .ids import ID_RE, id_from_name, unique_id
+from .ids import ID_RE, MAX_ID_LEN, id_from_name, unique_id
 from .netin import ARTNET_MAX_UNIVERSE, SACN_MAX_UNIVERSE
 from .templates import (
     CHANNELS_TYPE,
@@ -290,8 +290,8 @@ def load_config(config: dict[str, Any]) -> list[Port]:
         twin = next((p for p in ports if p.key == port.key), None)
         if twin is not None:
             raise ConfigError(
-                f"ports {twin.path} and {port.path} would both get the controls {port.key}_...: "
-                f"the file names of the ports must differ"
+                f"ports {twin.path} and {port.path} would both get the controls {port.key}_...: these names "
+                f"come from the first {MAX_ID_LEN} characters of the port's file name, which must differ"
             )
         if port.enabled:  # a disabled port receives nothing, so its universe is free
             _check_network_clash(port, [p for p in ports if p.enabled])
