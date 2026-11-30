@@ -1,4 +1,5 @@
 import json
+import threading
 from pathlib import Path
 
 import pytest
@@ -65,5 +66,15 @@ def test_test_port_ends_with_an_error_when_the_port_does_not_open(
     monkeypatch.setattr(main, "DmxPort", lambda path, **kw: fake_port(FakeOps(fail_open=True), path, **kw))
     monkeypatch.setattr(main.signal, "signal", lambda *_: None)  # the test keeps its own Ctrl-C
 
-    assert main.main(["wb-mqtt-dmx", "test-port", "/dev/nope", "--seconds", "1"]) == main.EXIT_FAILURE
+    codes: list[int] = []
+    # In a thread: without the fix the command never returns, and the test must fail, not hang
+    run = threading.Thread(
+        target=lambda: codes.append(main.main(["wb-mqtt-dmx", "test-port", "/dev/nope", "--seconds", "1"])),
+        daemon=True,
+    )
+    run.start()
+    run.join(timeout=5)
+
+    assert not run.is_alive(), "test-port keeps retrying a port that does not open"
+    assert codes == [main.EXIT_FAILURE]
     assert "No such file" in capsys.readouterr().err
