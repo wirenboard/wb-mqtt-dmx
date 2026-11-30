@@ -1,7 +1,10 @@
 import socket
+import time
 from dataclasses import dataclass
 from types import SimpleNamespace
-from typing import cast
+from typing import Any, cast
+
+import pytest
 
 from wb.mqtt_dmx.netin import (
     ARTNET_PRIORITY,
@@ -214,3 +217,36 @@ def test_sacn_multicast_groups_are_joined_again_until_the_network_is_up() -> Non
     assert receiver.unjoined == [1] and joined == ["239.255.1.44"]
     receiver.join_groups(sock)
     assert not receiver.unjoined and joined == ["239.255.1.44", "239.255.0.1"]
+
+
+class LateNetworkSocket(socket.socket):
+    """
+    A UDP socket whose first joins of a multicast group fail, as they do before the network is up.
+    """
+
+    failures_left = 2
+
+    def setsockopt(self, level: int, optname: int, value: Any, *rest: Any) -> None:
+        if (level, optname) != (socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP):
+            super().setsockopt(level, optname, value, *rest)
+        elif self.failures_left:
+            self.failures_left -= 1
+            raise OSError(19, "No such device")
+
+
+def test_receiver_thread_keeps_joining_until_the_group_is_there(monkeypatch: pytest.MonkeyPatch) -> None:
+    sock = LateNetworkSocket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.bind(("127.0.0.1", 0))
+    sock.setblocking(False)
+    monkeypatch.setattr(NetReceiver, "_udp", staticmethod(lambda _port, broadcast=False: sock))
+    receiver = NetReceiver([Binding("/dev/ttyRS485-1", sacn=1)], lambda *_: None, lambda *_: None)
+
+    receiver.start()
+    try:
+        assert receiver.unjoined == [1], "the join made at the start has failed"
+        deadline = time.monotonic() + 5
+        while receiver.unjoined and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert not receiver.unjoined, "the receiver thread tries again by itself"
+    finally:
+        receiver.stop()
