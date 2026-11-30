@@ -205,6 +205,9 @@ class DmxService:  # pylint: disable=too-many-instance-attributes
             rt.universe.write(1, bytes(data))
             for target in [*rt.port.groups, *rt.port.devices]:
                 rt.values[target.device_id] = self._values_from_universe(rt, target)
+            # The file may be older than the configuration: a channel whose fixture is gone has no
+            # control left to switch it off with, so it must not come back
+            rt.universe.write(1, self._own_frame(rt))
 
     def save_state(self) -> None:
         """
@@ -214,15 +217,8 @@ class DmxService:  # pylint: disable=too-many-instance-attributes
         for rt in self._runtimes.values():
             if rt.port.on_start != "restore":
                 continue  # nobody will read them back
-            snapshot = bytearray(rt.universe.snapshot())
-            if rt.net_source:
-                # A console is drawing: keep the MQTT values, not the console's frame
-                for device in rt.port.devices:
-                    data = render(
-                        rt.controls[device.device_id], rt.values[device.device_id], device.template.footprint
-                    )
-                    snapshot[device.address - 1 : device.address - 1 + len(data)] = data
-            state[rt.port.path] = {str(i + 1): v for i, v in enumerate(snapshot) if v}
+            # The MQTT values, also while a console is drawing: its frame is not ours to bring back
+            state[rt.port.path] = {str(i + 1): v for i, v in enumerate(self._own_frame(rt)) if v}
         text = json.dumps(state)
         if text == self._saved_text:
             return
@@ -262,6 +258,18 @@ class DmxService:  # pylint: disable=too-many-instance-attributes
         read = {off: rt.universe.get(dev.address + off) for off in range(target.template.footprint)}
         return {control.id: control.value_from(read) for control in rt.controls[target.device_id]}
 
+    def _own_frame(self, rt: PortRuntime) -> bytes:
+        """
+        The frame of the MQTT values alone: every fixture rendered, every other channel zero.
+        """
+        frame = bytearray(rt.universe.slots)
+        for device in rt.port.devices:
+            data = render(
+                rt.controls[device.device_id], rt.values[device.device_id], device.template.footprint
+            )
+            frame[device.address - 1 : device.address - 1 + len(data)] = data
+        return bytes(frame)
+
     def _render(self, rt: PortRuntime, device: Device) -> None:
         data = render(rt.controls[device.device_id], rt.values[device.device_id], device.template.footprint)
         rt.universe.write(device.address, data)
@@ -288,8 +296,8 @@ class DmxService:  # pylint: disable=too-many-instance-attributes
                 f"network source {source}" if source else "network source gone, MQTT values back",
             )
             if not source:
-                for device in rt.port.devices:
-                    self._render(rt, device)
+                # The whole frame at once: the console may have lit channels that have no fixture here
+                rt.universe.write(1, self._own_frame(rt))
         self.on_change()
 
     # ---- what the devices show ---------------------------------------------------------------
