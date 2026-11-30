@@ -9,7 +9,12 @@ from wb.mqtt_dmx.config import load_config
 from wb.mqtt_dmx.controls import ControlSpec
 from wb.mqtt_dmx.dmx_port import DmxPortError
 from wb.mqtt_dmx.netin import SACN_OPT_TERMINATED
-from wb.mqtt_dmx.service import SERVICE_DEVICE, CheckedPort, DmxService, serial_port_conflict
+from wb.mqtt_dmx.service import (
+    SERVICE_DEVICE,
+    CheckedPort,
+    DmxService,
+    serial_port_conflict,
+)
 
 from .fakes import PORT_PATH, FakeOps, fake_port, make_service, port_entry, shown
 from .packets import artdmx_packet, sacn_packet
