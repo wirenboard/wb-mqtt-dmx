@@ -46,6 +46,44 @@ def test_open_failure_is_a_port_error() -> None:
         fake_port(FakeOps(fail_open=True), "/dev/nope").open()
 
 
+def test_port_whose_driver_rounds_the_speed_is_closed_again() -> None:
+    ops = FakeOps()
+    ops.forced_speed = 230400
+    port = fake_port(ops)
+
+    with pytest.raises(dp.DmxPortError, match="driver did not accept 250000 baud .got 230400"):
+        port.open()
+    assert port.fd is None
+    assert ops.calls[-1] == ("close",), "the descriptor is not left open: the sender tries again every 5 s"
+
+
+def test_close_keeps_the_transmitter_on_until_the_last_frame_has_left() -> None:
+    ops = FakeOps()
+    port = fake_port(ops)
+    port.open()
+    port.send_frame(bytes([1, 2, 3]))
+    ops.calls.clear()
+    ops.busy_polls = 3
+    port.close()
+
+    requests = ops.requests()
+    assert requests[:5] == [dp.TIOCOUTQ] * 4 + [dp.TIOCSERGETLSR], "the queue is polled until it is empty"
+    assert requests.index(dp.TIOCMBIC) > requests.index(dp.TIOCSERGETLSR), "only then RTS goes down"
+    assert ops.calls.count(("sleep", dp.DRAIN_POLL_S)) == 3
+
+
+def test_close_does_not_hang_on_a_port_that_never_empties() -> None:
+    ops = FakeOps()
+    port = fake_port(ops)
+    port.open()
+    port.send_frame(bytes([1]))
+    ops.busy_polls = 10**9
+    port.close()
+
+    assert ("tcdrain",) not in ops.calls
+    assert ops.calls[-1] == ("close",)
+
+
 def test_frames_stop_when_another_program_changes_the_line() -> None:
     ops = FakeOps()
     port = fake_port(ops)
