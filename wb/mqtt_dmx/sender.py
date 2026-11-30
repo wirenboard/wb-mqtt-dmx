@@ -23,6 +23,9 @@ MAX_REFRESH_HZ = 44  # 513 bytes × 44 µs + BREAK + MAB ≈ 22.8 ms: the DMX ma
 RETRY_S = 5.0
 STATS_WINDOW_S = 2.0
 STALL_LOG_S = 0.010  # a frame starting this late against the grid is logged
+# ...but no more often than this. On a busy single-core controller a tenth of the frames is late, and a
+# line for each of them (250 a minute on a WB6) would crowd everything else out of the journal.
+LATE_LOG_S = 10.0
 FRAME_MARGIN = 1.05  # idle line between frames when the period is set by the frame length
 # Right after the port opens the first frames start late (the open itself, the first BREAK). That is not a
 # fault of the line, so lateness is neither counted nor logged until this many frames have gone out.
@@ -61,8 +64,9 @@ class Universe:
             return bytes(self._buf[: self.slots])
 
 
+# Everything the loop carries from one frame to the next, kept in one place on purpose.
 @dataclass
-class _Grid:
+class _Grid:  # pylint: disable=too-many-instance-attributes
     """
     Where the frame loop stands: the time grid, the retry timer and the rate window.
     """
@@ -72,6 +76,8 @@ class _Grid:
     next_retry: float = 0.0
     last_send_ms: float = 0.0
     warm_after: int = 0  # the frame count from which lateness is watched
+    next_late_log: float = 0.0
+    late_unlogged: int = 0  # late frames since the last line about them in the log
     window_frames: int = 0
 
 
@@ -175,13 +181,18 @@ class FrameSender:  # pylint: disable=too-many-instance-attributes
             if late > self.period / 2:
                 self.late_frames += 1
             if late > STALL_LOG_S:
-                LOG.warning(
-                    "%s: frame %d starts %.1f ms late (previous send took %.1f ms)",
-                    self.port.path,
-                    self.frames,
-                    late * 1e3,
-                    grid.last_send_ms,
-                )
+                grid.late_unlogged += 1
+                if now >= grid.next_late_log:
+                    LOG.warning(
+                        "%s: frame %d starts %.1f ms late (previous send took %.1f ms); "
+                        "%d late frame(s) since the last such message",
+                        self.port.path,
+                        self.frames,
+                        late * 1e3,
+                        grid.last_send_ms,
+                        grid.late_unlogged,
+                    )
+                    grid.next_late_log, grid.late_unlogged = now + LATE_LOG_S, 0
         grid.next_frame += self.period
         if now - grid.next_frame > self.period:  # far behind (suspend, retry): restart the grid
             grid.next_frame = now + self.period
