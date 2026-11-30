@@ -16,7 +16,7 @@ setup(
     maintainer_email="info@wirenboard.com",
     description="DMX512 output from a Wiren Board controller serial port",
     url="https://github.com/wirenboard/wb-mqtt-dmx",
-    license="MIT",
+    license="MIT-WB",
     # Matches every subpackage of wb. "wb" itself stays out, it comes from the base package.
     packages=find_namespace_packages(include=["wb.*"])
     + [LIB_PACKAGE]
