@@ -1,1 +1,3 @@
 bin/wb-mqtt-dmx /usr/bin
+wb-mqtt-dmx.conf /etc
+10wb-mqtt-dmx /etc/wb-configs.d
