@@ -9,12 +9,13 @@ Disabled ports are kept (their devices are not published) so the status can list
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from functools import cached_property
 from typing import Any
 
 from .dmx_port import MAX_SLOT_GAP_US
-from .ids import id_from_name, unique_id
+from .ids import ID_RE, id_from_name, unique_id
 from .netin import ARTNET_MAX_UNIVERSE, SACN_MAX_UNIVERSE
 from .templates import (
     CHANNELS_TYPE,
@@ -28,7 +29,6 @@ from .templates import (
 DEVICE_PREFIX = "dmx_"
 AUTO_ADDRESS = 0
 UNIVERSE_SIZE = 512
-DEFAULT_NAME = "Device"
 
 
 class ConfigError(ValueError):
@@ -213,6 +213,9 @@ def _device_template(dev: dict[str, Any], where: str) -> Template:
 
 def _device_base_id(dev: dict[str, Any], name: str, where: str, taken: _Taken) -> str:
     pinned = str(dev.get("id") or "").strip()
+    if pinned and not re.match(ID_RE, pinned):
+        # The form checks this too; a file edited by hand gets here
+        raise ConfigError(f"{where}: id '{pinned}' must be lowercase latin letters, digits and _, 32 at most")
     base = pinned or id_from_name(name)
     if base in taken.ids:
         if pinned:
@@ -284,7 +287,14 @@ def load_config(config: dict[str, Any]) -> list[Port]:
         port = _port(entry, n)
         if any(p.path == port.path for p in ports):
             raise ConfigError(f"port {port.path} is listed twice")
-        _check_network_clash(port, ports)
+        twin = next((p for p in ports if p.key == port.key), None)
+        if twin is not None:
+            raise ConfigError(
+                f"ports {twin.path} and {port.path} would both get the controls {port.key}_...: "
+                f"the file names of the ports must differ"
+            )
+        if port.enabled:  # a disabled port receives nothing, so its universe is free
+            _check_network_clash(port, [p for p in ports if p.enabled])
         next_address = 1
         for k, dev in enumerate(entry.get("devices") or [], start=1):
             name = _device_name(dev, k, port, taken)
