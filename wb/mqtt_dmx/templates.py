@@ -20,7 +20,6 @@ LAYOUT_TYPE = "layout"
 LAYOUT_TITLE = {"en": "Layout", "ru": "Раскладка"}
 CHANNELS_TYPE = "channels"
 CHANNELS_TITLE = {"en": "Channels", "ru": "Каналы"}
-DEVICE_TYPES = (LAYOUT_TYPE, CHANNELS_TYPE)
 DEFAULT_LAYOUT = "rgbw"
 LAYOUT_RE = r"^[dDrRgGbBwWaAuUcChHsSmM_]{1,64}$"
 

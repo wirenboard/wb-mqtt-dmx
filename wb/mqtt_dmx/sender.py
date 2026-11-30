@@ -1,9 +1,10 @@
 """
 The frame loop of one universe: a 512-byte buffer streamed to a DmxPort at a fixed rate.
 
-Frames sit on an absolute time grid (t0 + k·period). A late frame is sent at once and counted,
-never "caught up" by sending two: receivers want a steady stream. On a port error the port is
-closed and reopened every RETRY_S while the grid keeps running.
+Frames sit on an absolute time grid (t0 + k·period). A late frame is sent at once and counted. A
+frame more than a period late is followed at once by the one whose slot it took, so the average rate
+holds; more than two periods late (a suspend, a retry) and the grid starts again from now. On a port
+error the port is closed and reopened every RETRY_S while the grid keeps running.
 """
 
 from __future__ import annotations
