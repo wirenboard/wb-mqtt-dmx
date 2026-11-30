@@ -1,6 +1,8 @@
 """
 Command line entry point of wb-mqtt-dmx.
 
+wb-mqtt-dmx [-c /etc/wb-mqtt-dmx.conf]
+    run the service (what the systemd unit does)
 wb-mqtt-dmx test-port /dev/ttyRS485-2 [--seconds 10] [--pattern blink|full|ramp] [--hz 40] [--slots 512]
     stream a test pattern on a serial port; no MQTT, no config — for a scope and a decoder
 wb-mqtt-dmx --version
@@ -9,20 +11,27 @@ wb-mqtt-dmx --version
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import signal
 import sys
 import threading
 import time
 from importlib.metadata import PackageNotFoundError
+from pathlib import Path
 from typing import Any, Optional
 
+from .config import ConfigError, load_config
 from .dmx_port import DmxPort
+from .mqtt import report_config_error, run_service
 from .sender import FrameSender, Universe
+from .service import STATE_PATH, DmxService
 from .version import get_version
 
+CONFIG_PATH = "/etc/wb-mqtt-dmx.conf"
 EXIT_SUCCESS = 0
 EXIT_FAILURE = 1
+EXIT_CONFIG_ERROR = 6
 
 PATTERNS = ("blink", "full", "ramp")
 
@@ -101,12 +110,33 @@ def cmd_test_port(args: argparse.Namespace) -> int:
     return EXIT_SUCCESS
 
 
+def cmd_run(args: argparse.Namespace) -> int:
+    def config_error(text: str) -> int:
+        print(f"configuration: {text}", file=sys.stderr)
+        report_config_error(text)
+        return EXIT_CONFIG_ERROR
+
+    try:
+        config = json.loads(Path(args.config).read_text(encoding="utf-8"))
+    except OSError as e:
+        return config_error(f"cannot read {args.config}: {e}")
+    except ValueError as e:
+        return config_error(f"{args.config} is not valid JSON: {e}")
+    try:
+        ports = load_config(config)
+    except (ConfigError, TypeError, AttributeError) as e:
+        return config_error(str(e))
+    return run_service(DmxService(ports, state_path=Path(args.state) if args.state else STATE_PATH))
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(
         prog="wb-mqtt-dmx", description="DMX512 output from a Wiren Board controller"
     )
     parser.add_argument("--version", action=_PrintVersionAction, help="show package version and exit")
     parser.add_argument("--debug", action="store_true")
+    parser.add_argument("-c", "--config", default=CONFIG_PATH, help="configuration file (run)")
+    parser.add_argument("--state", help="where channel values are saved for 'restore' (run)")
     sub = parser.add_subparsers(dest="command")
     p = sub.add_parser("test-port", help="stream a test pattern on a serial port (no MQTT)")
     p.add_argument("port", help="serial port, e.g. /dev/ttyRS485-2")
@@ -124,8 +154,7 @@ def main(argv: list[str]) -> int:
     )
     if args.command == "test-port":
         return cmd_test_port(args)
-    parser.print_help()
-    return EXIT_FAILURE
+    return cmd_run(args)
 
 
 if __name__ == "__main__":
