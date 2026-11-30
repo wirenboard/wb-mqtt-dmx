@@ -25,6 +25,8 @@ class FakeOps(dp.PortOps):
         self.rs485 = struct.pack("I", dp.SER_RS485_ENABLED) + bytes(28)
         self.termios = struct.pack(dp.TERMIOS2_FMT, 0, 0, 0o10017, 0, 0, bytes(19), 9600, 9600)
         self.fail_open = fail_open
+        self.forced_speed = 0  # a driver that rounds the speed: what it reports whatever was asked
+        self.busy_polls = 0  # how many more times the output queue is reported as not empty
         self.now = 0.0
 
     def open(self, path: str) -> int:
@@ -46,11 +48,18 @@ class FakeOps(dp.PortOps):
             return self.termios
         if request == dp.TCSETS2:
             self.termios = bytes(arg)
+            if self.forced_speed:
+                fields = list(struct.unpack(dp.TERMIOS2_FMT, self.termios))
+                fields[6] = fields[7] = self.forced_speed
+                self.termios = struct.pack(dp.TERMIOS2_FMT, *fields)
         elif request == dp.TIOCGRS485:
             return self.rs485
         elif request == dp.TIOCSRS485:
             self.rs485 = bytes(arg)
         elif request == dp.TIOCOUTQ:
+            if self.busy_polls:
+                self.busy_polls -= 1
+                return struct.pack("i", 1)
             return struct.pack("i", 0)
         elif request == dp.TIOCSERGETLSR:
             return struct.pack("i", dp.TIOCSER_TEMT)

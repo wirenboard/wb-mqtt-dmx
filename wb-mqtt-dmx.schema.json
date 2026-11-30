@@ -71,7 +71,7 @@
                 "maximum": 44,
                 "default": 40,
                 "propertyOrder": 3,
-                "description": "How many times a second all channels are sent. Lower it to 25–30 if fixtures flicker. Default 40, the maximum for 512 channels.",
+                "description": "How many times a second all channels are sent. Lower it to 25–30 if fixtures flicker. Default 40: with all 512 channels a frame takes 22.8 ms, and a higher rate leaves no pause between frames. Values up to 44 are for ports with fewer channels.",
                 "options": {
                   "grid_columns": 4
                 }
@@ -227,7 +227,7 @@
                     "maximum": 1000,
                     "default": 0,
                     "propertyOrder": 4,
-                    "description": "A pause after every channel for fixtures that cannot keep up with the data and flicker. The frame gets longer, so the frame rate drops: 50 µs at 512 channels gives about 16 Hz. The real pause is about the set value or longer. Default 0: channels go back to back, as ordinary consoles send them.",
+                    "description": "A pause after every channel for fixtures that cannot keep up with the data and flicker. The frame gets longer, so the frame rate drops: 50 µs at 512 channels gives about 12 Hz. The real pause comes out two to three times longer than the set value. Default 0: channels go back to back, as ordinary consoles send them.",
                     "options": {
                       "grid_columns": 12
                     }
@@ -244,7 +244,7 @@
             "title": "Devices",
             "propertyOrder": 2,
             "_format": "table",
-            "description": "One row is one fixture or a group of identical ones. Type: Layout for ordinary fixtures, Channels for anything else. Layout: one letter per DMX channel in the fixture's order — d dimmer, r g b colour, w white, a amber, u UV, c cold white, h warm white, s strobe, m mode (program channel), _ unused; e.g. dRGBW; default rgbw. Resolution: 8 bit, or 16 bit when every channel of the fixture takes two addresses. Channels: how many plain channels the device has. Address: the first DMX address; 0, the default, places the device right after the previous one. Count: above 1 gives that many identical devices on consecutive addresses plus a group device for all of them. MQTT id: made from the name (Фасад → dmx_fasad); fill it in only to pin a specific id.",
+            "description": "One row is one fixture or a group of identical ones. Type: Layout for ordinary fixtures, Channels for anything else. Layout: one letter per DMX channel in the fixture's order — d dimmer, r g b colour, w white, a amber, u UV, c cold white, h warm white, s strobe, m mode (program channel), _ unused; e.g. dRGBW; default rgbw. Resolution: 8 bit, or 16 bit when every channel of the fixture takes two addresses. Channel count: how many plain channels the device has. Address: the first DMX address; 0, the default, places the device right after the previous one. Count: above 1 gives that many identical devices on consecutive addresses plus a group device for all of them. MQTT id: made from the name (Фасад → dmx_fasad); fill it in only to pin a specific id.",
             "uniqueItems": true,
             "items": {
               "type": "object",
@@ -310,7 +310,7 @@
                 },
                 "channels": {
                   "type": "integer",
-                  "title": "Channels",
+                  "title": "Channel count",
                   "minimum": 1,
                   "maximum": 512,
                   "default": 1,
@@ -411,13 +411,11 @@
       "MAB, µs": "MAB, мкс",
       "Pause between channels, µs": "Пауза между каналами, мкс",
       "Devices": "Приборы",
-      "Device id": "Идентификатор",
       "Type": "Тип",
-      "Start address": "Стартовый адрес",
       "Count": "Количество",
       "The RS-485 port the DMX line is wired to: /dev/ttyRS485-1, /dev/ttyRS485-2 or a WBE2 module port such as /dev/ttyMOD1.": "Порт RS-485, к которому подключена линия DMX: /dev/ttyRS485-1, /dev/ttyRS485-2 или порт модуля WBE2, например /dev/ttyMOD1.",
       "Shown on the tab of the port. Any text.": "Показывается на вкладке порта. Любой текст.",
-      "How many times a second all channels are sent. Lower it to 25–30 if fixtures flicker. Default 40, the maximum for 512 channels.": "Сколько раз в секунду отправляются все каналы. Снизьте до 25–30, если приборы мерцают. По умолчанию 40, это максимум для 512 каналов.",
+      "How many times a second all channels are sent. Lower it to 25–30 if fixtures flicker. Default 40: with all 512 channels a frame takes 22.8 ms, and a higher rate leaves no pause between frames. Values up to 44 are for ports with fewer channels.": "Сколько раз в секунду отправляются все каналы. Снизьте до 25–30, если приборы мерцают. По умолчанию 40: при 512 каналах кадр занимает 22,8 мс, и на большей частоте между кадрами не остаётся паузы. Значения до 44 — для портов с меньшим числом каналов.",
       "Channel values right after the service starts (reboot, saving these settings). Restore: the same as before the stop. For that the values are written to the controller's storage, but only once the light has stood still for 10 seconds, so a running scene writes nothing. All channels 0: start dark; nothing is stored, and the light also goes out when these settings are saved. Default: restore.": "Значения каналов сразу после запуска сервиса (перезагрузка, сохранение этих настроек). Восстановить: те же, что были до остановки. Для этого значения записываются в память контроллера, но только когда свет 10 секунд стоит на месте, так что бегущая сцена ничего не пишет. Все каналы в 0: начать с темноты; ничего не хранится, и свет гаснет также при сохранении этих настроек. По умолчанию: восстановить.",
       "What happens when the service stops. Hold: frames just stop and the fixtures keep their last values until their own timeout. Blackout: all channels are set to 0 first. Default: hold.": "Что происходит при остановке сервиса. Оставить: кадры просто прекращаются, приборы держат последние значения до своего таймаута. Погасить: сначала все каналы ставятся в 0. По умолчанию: оставить.",
       "Network input": "Приём из сети",
@@ -432,8 +430,8 @@
       "How many channels every frame carries. Fewer channels make frames shorter, but some fixtures expect all 512. Default 512.": "Сколько каналов в каждом кадре. Чем меньше каналов, тем короче кадр, но некоторым приборам нужны все 512. По умолчанию 512.",
       "The low level that starts every frame. Lengthen it to 250–400 if fixtures miss the start of a frame. Default 176, the standard allows 88 and more. On the line it comes out up to 80 µs longer.": "Низкий уровень, с которого начинается каждый кадр. Увеличьте до 250–400, если приборы теряют начало кадра. По умолчанию 176, стандарт допускает от 88. На линии выходит длиннее на величину до 80 мкс.",
       "The pause between BREAK and the first byte. Lengthen it to 50–100 for slow fixtures. Default 20, the standard allows 8 and more. On the line it comes out 40–80 µs longer.": "Пауза между BREAK и первым байтом. Увеличьте до 50–100 для медленных приборов. По умолчанию 20, стандарт допускает от 8. На линии выходит длиннее на 40–80 мкс.",
-      "A pause after every channel for fixtures that cannot keep up with the data and flicker. The frame gets longer, so the frame rate drops: 50 µs at 512 channels gives about 16 Hz. The real pause is about the set value or longer. Default 0: channels go back to back, as ordinary consoles send them.": "Пауза после каждого канала для приборов, которые не успевают принимать данные и мерцают. Кадр становится длиннее, поэтому частота кадров падает: 50 мкс при 512 каналах дают около 16 Гц. Настоящая пауза примерно равна заданной или длиннее. По умолчанию 0: каналы идут вплотную, как у обычных пультов.",
-      "One row is one fixture or a group of identical ones. Type: Layout for ordinary fixtures, Channels for anything else. Layout: one letter per DMX channel in the fixture's order — d dimmer, r g b colour, w white, a amber, u UV, c cold white, h warm white, s strobe, m mode (program channel), _ unused; e.g. dRGBW; default rgbw. Resolution: 8 bit, or 16 bit when every channel of the fixture takes two addresses. Channels: how many plain channels the device has. Address: the first DMX address; 0, the default, places the device right after the previous one. Count: above 1 gives that many identical devices on consecutive addresses plus a group device for all of them. MQTT id: made from the name (Фасад → dmx_fasad); fill it in only to pin a specific id.": "Строка — один прибор или группа одинаковых. Тип: «Раскладка» для обычных приборов, «Каналы» для всего остального. Раскладка: по букве на DMX-канал в порядке прибора — d диммер, r g b цвет, w белый, a янтарный, u УФ, c холодный белый, h тёплый белый, s строб, m режим (канал программ), _ не используется; например dRGBW; по умолчанию rgbw. Разрядность: 8 бит, или 16 бит, если каждый канал прибора занимает два адреса. Каналов: сколько простых каналов у прибора. Адрес: первый адрес DMX; 0, значение по умолчанию, ставит прибор сразу после предыдущего. Количество: больше 1 даёт столько одинаковых приборов на адресах подряд плюс групповое устройство для всех сразу. MQTT-идентификатор: строится из названия (Фасад → dmx_fasad); заполняйте его, только если нужен конкретный.",
+      "A pause after every channel for fixtures that cannot keep up with the data and flicker. The frame gets longer, so the frame rate drops: 50 µs at 512 channels gives about 12 Hz. The real pause comes out two to three times longer than the set value. Default 0: channels go back to back, as ordinary consoles send them.": "Пауза после каждого канала для приборов, которые не успевают принимать данные и мерцают. Кадр становится длиннее, поэтому частота кадров падает: 50 мкс при 512 каналах дают около 12 Гц. Настоящая пауза выходит в два-три раза длиннее заданной. По умолчанию 0: каналы идут вплотную, как у обычных пультов.",
+      "One row is one fixture or a group of identical ones. Type: Layout for ordinary fixtures, Channels for anything else. Layout: one letter per DMX channel in the fixture's order — d dimmer, r g b colour, w white, a amber, u UV, c cold white, h warm white, s strobe, m mode (program channel), _ unused; e.g. dRGBW; default rgbw. Resolution: 8 bit, or 16 bit when every channel of the fixture takes two addresses. Channel count: how many plain channels the device has. Address: the first DMX address; 0, the default, places the device right after the previous one. Count: above 1 gives that many identical devices on consecutive addresses plus a group device for all of them. MQTT id: made from the name (Фасад → dmx_fasad); fill it in only to pin a specific id.": "Строка — один прибор или группа одинаковых. Тип: «Раскладка» для обычных приборов, «Каналы» для всего остального. Раскладка: по букве на DMX-канал в порядке прибора — d диммер, r g b цвет, w белый, a янтарный, u УФ, c холодный белый, h тёплый белый, s строб, m режим (канал программ), _ не используется; например dRGBW; по умолчанию rgbw. Разрядность: 8 бит, или 16 бит, если каждый канал прибора занимает два адреса. Каналов: сколько простых каналов у прибора. Адрес: первый адрес DMX; 0, значение по умолчанию, ставит прибор сразу после предыдущего. Количество: больше 1 даёт столько одинаковых приборов на адресах подряд плюс групповое устройство для всех сразу. MQTT-идентификатор: строится из названия (Фасад → dmx_fasad); заполняйте его, только если нужен конкретный.",
       "Layout": "Раскладка",
       "Resolution": "Разрядность",
       "8 bit": "8 бит",
@@ -441,6 +439,7 @@
       "MQTT id": "MQTT-идентификатор",
       "Address": "Адрес",
       "Device": "Прибор",
+      "Channel count": "Каналов",
       "Channels": "Каналы"
     }
   }

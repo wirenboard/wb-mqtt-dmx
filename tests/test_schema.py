@@ -148,3 +148,25 @@ def test_every_title_and_enum_title_is_translated(form: dict[str, Any]) -> None:
     walk({key: value for key, value in form.items() if key != "translations"})
 
     assert not missing
+
+
+def test_every_russian_text_belongs_to_the_form(form: dict[str, Any]) -> None:
+    used: set[str] = set()
+
+    def walk(node: Any) -> None:
+        if isinstance(node, dict):
+            texts = [
+                node.get("title"),
+                node.get("description"),
+                *node.get("options", {}).get("enum_titles", []),
+            ]
+            used.update(t for t in texts if isinstance(t, str))
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+
+    walk({key: value for key, value in form.items() if key != "translations"})
+
+    assert not set(form["translations"]["ru"]) - used, "a translation of a text the form does not show"

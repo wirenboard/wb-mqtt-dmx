@@ -1,4 +1,7 @@
+import socket
 from dataclasses import dataclass
+from types import SimpleNamespace
+from typing import cast
 
 from wb.mqtt_dmx.netin import (
     ARTNET_PRIORITY,
@@ -60,6 +63,7 @@ def test_artpoll_reply_lists_the_universes_as_output_ports() -> None:
     assert reply[:8] == b"Art-Net\0" and reply[8:10] == b"\x00\x21"
     assert reply[10:14] == bytes([192, 168, 1, 10])
     assert (reply[18], reply[19]) == (0x01, 0x02), "net and subnet of the first universe"
+    assert reply[23] == 0xE0, "Status1: the port address is set over the network, not on a front panel"
     assert reply[26:44].rstrip(b"\0") == b"wb-mqtt-dmx"
     assert reply[172:174] == b"\x00\x02", "two ports"
     assert reply[174:178] == bytes([0x80, 0x80, 0, 0]) and reply[190:194] == bytes([3, 4, 0, 0])
@@ -85,16 +89,21 @@ def test_sacn_preview_data_is_not_output() -> None:
     assert parse_sacn(sacn_packet(7, b"\x01", options=SACN_OPT_PREVIEW)) is None
 
 
-def test_among_equal_priorities_the_latest_sender_wins() -> None:
+def test_among_equal_priorities_the_source_in_charge_keeps_the_port() -> None:
     clock = Clock()
     sources = Sources(clock=clock, timeout=2.5)
 
     assert sources.offer(Frame("artnet", 1, b"\x01"), "10.0.0.1") == (True, True)
     clock.now += 0.1
-    assert sources.offer(Frame("sacn", 1, b"\x02", priority=100), "10.0.0.2") == (True, True)
+    assert sources.offer(Frame("sacn", 1, b"\x02", priority=100), "10.0.0.2") == (False, False)
     clock.now += 0.1
-    assert sources.offer(Frame("artnet", 1, b"\x03"), "10.0.0.1") == (True, True)
+    assert sources.offer(Frame("artnet", 1, b"\x03"), "10.0.0.1") == (True, False)
     assert sources.text.startswith("Art-Net 10.0.0.1")
+
+    clock.now += 3.0  # the first console fell silent, the second one kept sending
+    sources.offer(Frame("sacn", 1, b"\x04", priority=100), "10.0.0.2")
+    assert sources.expire() is True
+    assert sources.text.startswith("sACN 10.0.0.2")
 
 
 def test_higher_sacn_priority_wins_and_keeps_winning() -> None:
@@ -175,3 +184,33 @@ def test_receiver_asks_for_a_reply_to_artpoll() -> None:
     receiver = NetReceiver([Binding("/dev/ttyRS485-1", artnet=5)], lambda *_: None, lambda *_: None)
 
     assert receiver.feed("artnet", artpoll_packet(), "10.0.0.1") is True
+
+
+def group_socket(failures: int, joined: list[str]) -> socket.socket:
+    """
+    A stand-in for the sACN socket: the first joins fail, as they do before the network is up.
+    """
+    left = [failures]
+
+    def setsockopt(_level: int, _option: int, value: bytes) -> None:
+        if left[0]:
+            left[0] -= 1
+            raise OSError(19, "No such device")
+        joined.append(socket.inet_ntoa(value[:4]))
+
+    return cast(socket.socket, SimpleNamespace(setsockopt=setsockopt))
+
+
+def test_sacn_multicast_groups_are_joined_again_until_the_network_is_up() -> None:
+    bindings = [Binding("/dev/ttyRS485-1", sacn=1), Binding("/dev/ttyRS485-2", sacn=300)]
+    receiver = NetReceiver(bindings, lambda *_: None, lambda *_: None)
+    receiver.unjoined = [1, 300]
+    joined: list[str] = []
+    sock = group_socket(3, joined)
+
+    receiver.join_groups(sock)
+    assert receiver.unjoined == [1, 300] and not joined
+    receiver.join_groups(sock)
+    assert receiver.unjoined == [1] and joined == ["239.255.1.44"]
+    receiver.join_groups(sock)
+    assert not receiver.unjoined and joined == ["239.255.1.44", "239.255.0.1"]

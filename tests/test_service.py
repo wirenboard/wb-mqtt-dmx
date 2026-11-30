@@ -203,6 +203,23 @@ def test_values_are_saved_and_restored_on_the_next_start(tmp_path: Path) -> None
     assert shown(restarted, "dmx_tochnyy", "white") == 258
 
 
+def test_channels_of_a_removed_fixture_do_not_come_back(tmp_path: Path) -> None:
+    both = [{"name": "Логотип", "layout": "d"}, {"name": "Фасад", "layout": "rgb"}]
+    service = make_service(both, tmp_path)
+    service.handle_write("dmx_logotip", "dimmer", "123")
+    service.handle_write("dmx_fasad", "blue", "200")
+    service.save_state()
+
+    restarted = make_service(both[:1], tmp_path)  # the second fixture was deleted in the form
+
+    assert restarted.frame(PORT_PATH)[:4] == bytes(
+        [123, 0, 0, 0]
+    ), "no control is left to switch channel 4 off"
+    restarted.handle_write("dmx_logotip", "dimmer", "124")
+    restarted.save_state()
+    assert saved_state(tmp_path) == {PORT_PATH: {"1": 124}}
+
+
 def test_console_on_the_network_takes_the_port_over(tmp_path: Path) -> None:
     service = make_service(SPAN_AND_LOGO, tmp_path, network={"artnet": True, "artnet_universe": 5})
     changes: list[int] = []
@@ -250,6 +267,22 @@ def test_port_returns_to_the_mqtt_values_when_the_console_stops(tmp_path: Path) 
     assert shown(service, "dmx_prolet1", "red") == 10
     assert shown(service, "dmx_prolet2", "white") == 0
     assert shown(service, "dmx_logotip", "dimmer") == 77, "what was written meanwhile is on the line now"
+
+
+def test_channels_without_fixtures_go_dark_when_the_console_stops(tmp_path: Path) -> None:
+    service = make_service(
+        [{"name": "Логотип", "layout": "d"}], tmp_path, network={"sacn": True, "sacn_universe": 5}
+    )
+    assert service.net is not None
+    service.handle_write("dmx_logotip", "dimmer", "50")
+    service.net.feed("sacn", sacn_packet(5, bytes([200, 99, 99, 99])), "10.0.0.1")
+    assert service.frame(PORT_PATH)[:4] == bytes([200, 99, 99, 99])
+    service.save_state()
+    assert saved_state(tmp_path) == {PORT_PATH: {"1": 50}}, "the console's channels are not saved"
+
+    service.net.feed("sacn", sacn_packet(5, b"", options=SACN_OPT_TERMINATED), "10.0.0.1")
+
+    assert service.frame(PORT_PATH)[:4] == bytes([50, 0, 0, 0])
 
 
 @pytest.mark.parametrize("on_stop, last_value", [("blackout", 0), ("hold", 200)])

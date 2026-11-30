@@ -5,6 +5,8 @@ import pytest
 
 from wb.mqtt_dmx import main
 
+from .fakes import FakeOps, fake_port
+
 
 @pytest.fixture(name="reported")
 def reported_fixture(monkeypatch: pytest.MonkeyPatch) -> list[str]:
@@ -55,3 +57,13 @@ def test_test_port_patterns(pattern: str, second: int, frame: bytes) -> None:
 def test_unknown_pattern_is_an_error() -> None:
     with pytest.raises(ValueError, match="unknown pattern"):
         main.pattern_frame("disco", 3, 0)
+
+
+def test_test_port_ends_with_an_error_when_the_port_does_not_open(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(main, "DmxPort", lambda path, **kw: fake_port(FakeOps(fail_open=True), path, **kw))
+    monkeypatch.setattr(main.signal, "signal", lambda *_: None)  # the test keeps its own Ctrl-C
+
+    assert main.main(["wb-mqtt-dmx", "test-port", "/dev/nope", "--seconds", "1"]) == main.EXIT_FAILURE
+    assert "No such file" in capsys.readouterr().err
